@@ -557,6 +557,32 @@ async def test_a_band_scoped_search_reports_a_corrupt_row_as_a_store_error(
     assert [record.id for record in found.records] == ["ok"]
 
 
+async def test_a_deeply_nested_stored_json_blob_reports_a_store_error(
+    make_store: Callable[..., SqliteMemoryStore], tmp_path: Path
+) -> None:
+    """A stored JSON blob past the recursion limit is corruption, not a raw error.
+
+    The format precheck calls ``json.loads`` before validation, and a deeply
+    nested blob raises ``RecursionError`` there; a public read must still report
+    that as ``MemoryStoreError``.
+    """
+    store = make_store()
+    await store.add(_semantic("bad", "deeply nested"))
+    store.close()
+
+    deeply_nested = "[" * 100_000 + "]" * 100_000
+    raw = sqlite3.connect(tmp_path / "memory.db")
+    try:
+        raw.execute("UPDATE records SET data = ? WHERE id = ?", (deeply_nested, "bad"))
+        raw.commit()
+    finally:
+        raw.close()
+
+    reopened = make_store()
+    with pytest.raises(MemoryStoreError, match="could not be decoded"):
+        await reopened.get("bad")
+
+
 #: The writes that overwrite a stored memory at its id: ``add``'s upsert, and
 #: ``write_atomic``'s two modes that land on a present row (ADR-0046 §2, ADR-0219 §2).
 _OverwritePath = Literal["add", "upsert", "if_unchanged"]

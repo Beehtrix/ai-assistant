@@ -1671,6 +1671,29 @@ async def test_an_activation_effect_whose_columns_disagree_with_its_record_is_re
         store.close()
 
 
+async def test_a_deeply_nested_stored_json_blob_reports_a_planning_error(
+    tmp_path: Path,
+) -> None:
+    """A stored JSON blob past the recursion limit is corruption, not a raw error.
+
+    Both public reads that decode the activation effect must report the format
+    precheck's ``RecursionError`` as ``PlanningError``.
+    """
+    path = tmp_path / "plans.db"
+    store = SqlitePlanStore(path=path, now=_fixed_now)
+    try:
+        await store.claim_activation_effect(_acted("e1"), match=None)
+        deeply_nested = "[" * 100_000 + "]" * 100_000
+        with sqlite3.connect(path) as conn:
+            conn.execute("UPDATE activation_effects SET data = ?", (deeply_nested,))
+        with pytest.raises(PlanningError, match="no longer validates"):
+            await store.activation_effects(["act-1"])
+        with pytest.raises(PlanningError, match="no longer validates"):
+            await store.export()
+    finally:
+        store.close()
+
+
 @pytest.mark.parametrize(
     "tamper",
     [

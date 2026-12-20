@@ -4469,13 +4469,15 @@ def _stored_record[R: (ActivationEffect, ObservationRecord, ScheduledTask, Appro
         ValueError: If the blob holds no score, or a built field, where it stores a score,
             does not validate, or stores a score no write may store.
     """
-    if not _stores_scores(model, json.loads(text)):
-        msg = "the record holds no score, or a built field, where it stores a score"
-        raise ValueError(msg)
-    record = model.model_validate_json(text)
     try:
+        if not _stores_scores(model, json.loads(text)):
+            msg = "the record holds no score, or a built field, where it stores a score"
+            raise ValueError(msg)
+        record = model.model_validate_json(text)
         for one in plan_record_said(record):
             stored_record_judged(one)
+    except RecursionError as exc:
+        raise ValueError(str(exc)) from exc
     except TypeError as exc:
         raise ValueError(str(exc)) from exc
     return record
